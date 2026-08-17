@@ -81,7 +81,7 @@ def rag(question):
 import csv
 from datetime import datetime
 
-FEEDBACK_FILE = os.path.join(os.path.dirname(__file__), "..", "feedback.csv")
+FEEDBACK_FILE = os.path.join(os.path.dirname(__file__), "..", "monitoring", "feedback.csv")
 
 def log_feedback(question, answer, feedback):
     file_exists = os.path.isfile(FEEDBACK_FILE)

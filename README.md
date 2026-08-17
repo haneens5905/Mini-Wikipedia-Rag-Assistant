@@ -110,18 +110,18 @@ Each failure was read individually, not just counted:
 User feedback is collected directly through the notebook interface: after each answer is generated, the user is asked whether it was helpful (**y/n**), and the result is logged to `feedback.csv` in the project root, along with the question, the generated answer, and a timestamp.
 
 ```mermaid
-flowchart LR
+flowchart TD
     A["User asks a question"] --> B["rag() generates answer"]
     B --> C["Answer shown to user"]
-    C --> D{"User feedback<br/>y / n"}
+    C --> D{"User feedback: y / n"}
     D --> E["log_feedback()"]
     E --> F["feedback.csv"]
-    F --> G["Feedback summary<br/>(good vs bad counts)"]
+    F --> G["Feedback summary<br/>good vs bad counts"]
 ```
 
 The logged feedback can be summarized at any time into a simple **good vs. bad** breakdown:
 
-![Feedback Dashboard](feedback_dashboard.png)
+![Feedback Dashboard](monitoring/feedback_dashboard.png)
 
 This is intentionally lightweight — a CSV log and a plotted summary — rather than a full dashboard tool like Grafana, since the priority for this version was depth of evaluation over monitoring infrastructure. The CSV format also makes it easy to extend later (e.g. plugging into a real dashboard) without changing how feedback is collected.
 
@@ -136,6 +136,7 @@ Mini-Wikipedia-Rag-Assistant/
   ingestion/               Scripts for loading and embedding the corpus
   rag/                     Core retrieval and generation logic
   eval/                    Evaluation scripts (retrieval and LLM-as-judge)
+  monitoring/              Feedback log and dashboard chart
   notebooks/               Interface for running and testing the assistant
   requirements.txt
   README.md
