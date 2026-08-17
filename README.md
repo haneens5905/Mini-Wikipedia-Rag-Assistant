@@ -1,93 +1,130 @@
 # Mini Wikipedia RAG Assistant
 
-A retrieval-augmented generation (RAG) system that answers general knowledge questions by searching a corpus of Wikipedia passages and generating grounded answers. Built as the capstone project for the LLM Zoomcamp 2026 course by DataTalks.Club.
+A **retrieval-augmented generation (RAG)** system that answers general knowledge questions by searching a Wikipedia-based passage corpus and generating grounded, cited answers. Built as the capstone project for the **LLM Zoomcamp 2026** course by DataTalks.Club.
+
+<p align="left">
+  <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/OpenAI-412991?style=flat-square&logo=openai&logoColor=white" alt="OpenAI" />
+  <img src="https://img.shields.io/badge/Hugging%20Face-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Hugging Face" />
+  <img src="https://img.shields.io/badge/Pandas-150458?style=flat-square&logo=pandas&logoColor=white" alt="Pandas" />
+  <img src="https://img.shields.io/badge/Jupyter-F37626?style=flat-square&logo=jupyter&logoColor=white" alt="Jupyter" />
+  <img src="https://img.shields.io/badge/Pydantic-E92063?style=flat-square&logo=pydantic&logoColor=white" alt="Pydantic" />
+</p>
 
 ## Problem
 
-This project answers natural language questions using a knowledge base of Wikipedia passages, rather than relying solely on an LLM's own training knowledge. The goal is to demonstrate a complete RAG pipeline: retrieving relevant context for a question, generating an answer grounded in that context, and rigorously evaluating both the retrieval and generation steps rather than assuming they work.
+General knowledge questions are quick to ask but slow to verify by hand, especially when the answer is buried inside a longer article.
 
-A significant part of this project is the evaluation work, since a working pipeline is only half the picture. Both the retrieval quality and the generated answer quality are evaluated in detail below, including cases where the system did not perform well and why.
+This project builds an assistant that answers a question using **only information retrieved from a fixed corpus** of Wikipedia passages, rather than relying purely on the model's own memorized knowledge. The system is designed to be transparent about what it actually knows:
+
+- It **retrieves** the passages it believes are relevant
+- It **generates** an answer grounded in that context
+- It says **"I don't know"** when the context doesn't support an answer
+
+A particular focus of this project is **evaluation**. Two separate evaluation methods are used for retrieval quality, and their disagreement is investigated and explained rather than ignored — a mismatch between metrics is often more informative than either metric alone.
 
 ## Data
 
-The knowledge base comes from the `rag-mini-wikipedia` dataset on Hugging Face (`rag-datasets/rag-mini-wikipedia`), a dataset built specifically for testing RAG systems:
+The knowledge base and evaluation set both come from one public, purpose-built dataset:
 
-- **Corpus**: 3,200 short Wikipedia passages, used as the searchable knowledge base
-- **Question-answer set**: 918 question and answer pairs, used as ground truth for evaluation
+- Hugging Face dataset: [**rag-datasets/rag-mini-wikipedia**](https://huggingface.co/datasets/rag-datasets/rag-mini-wikipedia)
 
-The dataset loads directly through the Hugging Face `datasets` library with no manual downloading or cleaning required.
+| Part | Config / Split | Size | Role |
+|---|---|---|---|
+| Text corpus | `text-corpus` / `passages` | **3,200** passages (~316 chars avg) | Knowledge base |
+| Question-answer pairs | `question-answer` / `test` | **918** pairs | Evaluation ground truth |
 
-Note: this project intentionally does not use the DataTalks.Club course FAQ documents, since those are explicitly restricted from capstone use as they are the knowledge base used in the course's own lessons and homework.
+The two parts are **not linked by an explicit shared ID**. This was confirmed by manually sampling several question-answer pairs and searching the corpus for the answer text, which located a directly relevant passage each time.
+
+Since corpus passages are already short, self-contained paragraphs, **no additional chunking was applied**.
+
+> Note: the questions and answers are used only to *evaluate* the system — never to build the knowledge base itself.
 
 ## How it works
 
-1. **Ingestion**: the 3,200 passages are embedded using a local sentence-transformers model (no API cost for this step).
-2. **Retrieval**: a question is embedded the same way, and the most similar passages are retrieved from a vector index built with `minsearch`.
-3. **Generation**: the retrieved passages are combined with the question into a prompt, sent to an LLM (`gpt-4.1-mini`), and a grounded answer is generated.
-4. **Evaluation**: retrieval and generation are evaluated separately and in detail, described below.
+```mermaid
+flowchart TD
+    A["rag-mini-wikipedia corpus<br/>(3,200 passages)"] --> B["Embed locally<br/>(sentence-transformers)"]
+    B --> C["minsearch<br/>Vector Index"]
+
+    D["User question"] --> E["Embed question"]
+    E --> F["Search vector index"]
+    C --> F
+    F --> G["Top-k retrieved passages"]
+
+    G --> H["Build prompt<br/>(question + context)"]
+    D --> H
+    H --> I["LLM<br/>(gpt-4.1-mini)"]
+    I --> J["Generated answer"]
+```
+
+1. **Ingestion** — the corpus is loaded from Hugging Face and embedded with a **local** `sentence-transformers` model. No API calls, no cost.
+2. **Indexing** — embeddings are loaded into a `minsearch` vector index, making the corpus searchable by **meaning**, not just keywords.
+3. **Retrieval** — an incoming question is embedded the same way, and the index returns the most relevant passages.
+4. **Generation** — retrieved passages and the question are combined into a prompt and sent to an LLM, instructed to answer **only from context** or say it doesn't know.
 
 ## Evaluation
 
+Evaluation is split into two parts, mirroring the retrieval-then-generation structure of the system itself.
+
 ### Retrieval evaluation
 
-Retrieval was evaluated using Hit Rate and Mean Reciprocal Rank (MRR) against the dataset's 918 question-answer pairs.
+**Method 1 — Hit Rate and MRR (substring matching).** For each evaluable question, the top-5 retrieved passages were checked for whether the ground-truth answer text appeared inside them. Very short or generic answers (e.g. "yes," "eggs") produce unreliable matches, so those questions were excluded — leaving **380 of 918** questions.
 
-Since the dataset does not link each question to a specific source passage by ID, relevance was first checked using substring matching: whether the ground-truth answer text appears inside a retrieved passage. Because some answers are short and generic (for example "yes" or "eggs"), the evaluation set was filtered to 380 questions with more specific, distinctive answers, to avoid false positives from common words matching unrelated passages.
+- **Hit Rate: 0.429**
+- **MRR: 0.343**
 
-**Raw results (substring matching, 380 questions):**
-- Hit Rate: 0.429
-- MRR: 0.343
+**A known limitation, investigated directly.** Substring matching only catches exact wording, producing:
+- **False positives** — a common short answer appearing in an unrelated passage by coincidence
+- **False negatives** — the correct passage was retrieved, but the answer was paraphrased, not quoted verbatim
 
-These numbers are lower than expected for a working retrieval system, and investigation showed why: substring matching also produces false negatives when a ground-truth answer is paraphrased differently than the source passage. For example, for the question "Had his thermometer 100 for the freezing point of water and 0 for the boiling point?", the ground truth answer is "Yes it had", and the retrieved passage states word for word "His thermometer had 100 for the freezing point of water and 0 for the boiling point" — a clear correct retrieval that scores as a miss under substring matching, purely because "yes it had" is not a phrase you would expect to find in the source text.
+One concrete example: for a question about Anders Celsius's original thermometer scale, the retrieved passage stated the fact **word-for-word**, but the ground-truth answer was phrased as "Yes it had" — which never appears as a substring in the passage. Recorded as a miss, despite retrieval working correctly.
 
-To get a more accurate picture, a random sample of 40 questions marked as "misses" was re-evaluated using an LLM judge, asked to determine whether any retrieved passage actually contained the information needed to answer the question, regardless of exact wording.
+**Method 2 — LLM-as-judge review of the misses.** To measure how much this was affecting the numbers, **40 questions** were sampled from the 217 recorded misses. For each, the actual retrieved passages were shown to an LLM judge, asked whether *any* of them contained the needed information, regardless of wording.
 
-**LLM-judged re-evaluation of 40 sampled misses:**
-- 27 out of 40 (67.5%) were judged as actually relevant
+- **27 of 40 (67.5%)** were judged relevant
+- Extrapolated across all misses: a **corrected Hit Rate of ~81%**
+- This closely matches the **81.9% Hit Rate** from the same retrieval approach in Module 4 coursework (a different, ID-based dataset)
 
-Applying this rate to all 217 original misses gives a corrected Hit Rate estimate of approximately 81.4%, which is much closer to expected performance for a working retrieval system, and notably close to the 81.9% Hit Rate achieved on the course's own Module 4 project (which used exact document ID matching rather than substring matching). This suggests the underlying retrieval is performing well, and the raw 0.429 figure primarily reflects a limitation of the evaluation method rather than the retrieval system itself.
+This consistency suggests real retrieval quality is considerably better than the raw substring-based Hit Rate alone suggests.
 
-### LLM answer evaluation
+### LLM (answer) evaluation
 
-A random sample of 40 questions was run through the full RAG pipeline, and each generated answer was compared to the ground-truth answer using an LLM-as-judge, structured to return a "good" or "bad" verdict with reasoning.
+A separate **40-question sample** was run through the full pipeline, and each generated answer was judged against the ground-truth answer by a **second LLM** — a different model from the one used for generation, to reduce self-preference bias.
 
-To reduce the risk of self-preference bias, the judge used a different model (`gpt-5.4-mini`) than the one generating answers (`gpt-4.1-mini`).
+- **Good: 34 of 40 (85%)**
+- **Bad: 6 of 40 (15%)**
 
-**Result: 34 out of 40 (85%) judged "good"**
+Each failure was read individually, not just counted:
 
-The 6 failing cases were manually reviewed and fall into distinct categories:
+- **2** genuine retrieval failures — nothing relevant found, system correctly said "I don't know"
+- **1** partial retrieval failure — related but not directly relevant passages retrieved
+- **1** pronoun-loss case — the correct passage was retrieved, but it referred to the answer only as "he," with the name given in a different, unretrieved sentence
+- **1** likely ground-truth quality issue — the model's answer was accurate, but the dataset's reference answer was an oddly specific statistic
+- **1** genuine generation imprecision — the model generalized a specific list into a vaguer summary
 
-- **Search failures** (2 cases): no relevant passage was retrieved at all, and the system correctly responded "I don't know" rather than guessing.
-- **Partial search failure** (1 case): related content was retrieved, but not the specific passage answering the question.
-- **Chunking/context loss** (1 case): the correct passage was retrieved, but a pronoun ("He graduated in ecclesiastical law...") lost its antecedent because the sentence naming the person was in a different chunk. This is a known limitation of pre-chunked passage datasets rather than a retrieval or generation bug.
-- **Likely ground-truth quality issue** (1 case): the generated answer was accurate and well-formed, but the dataset's own ground-truth answer was an oddly specific statistic that did not naturally follow from the question as phrased.
-- **Generation imprecision** (1 case): the model paraphrased a specific list of reasons ("meat, eggs, and feathers") into a vaguer summary ("food and sport"), losing precision despite likely having the right context.
+**A related finding on groundedness.** During manual testing, "who was the first president of America" was answered correctly — but the corpus was checked, and **none** of the retrieved passages actually state this fact directly. The correct answer came from the model's **own training knowledge**, not the retrieved context, despite being instructed otherwise. A concrete reminder that a correct answer doesn't guarantee groundedness.
 
-### A note on prompting and instructions
+## Interface
 
-The system prompt explicitly instructs the model to respond "I don't know" if the answer is not present in the retrieved context. In testing, this instruction was not always followed: for a well-known fact (which U.S. president was first), the model answered correctly even though the retrieved passages only implied the fact rather than stating it directly, most likely drawing on its own training knowledge rather than the provided context. This is a documented, known limitation of prompt-based instructions in LLMs, and is precisely why a separate LLM-judge evaluation step is valuable: instructions alone cannot guarantee grounded behavior, so it needs to be checked for, not just assumed.
+The system runs through the Jupyter notebook in `notebooks/`, which walks through ingestion, retrieval, generation, and evaluation in order, and can be used to ask new questions interactively.
 
 ## Project structure
 
 ```
 Mini-Wikipedia-Rag-Assistant/
-  ingestion/               Scripts for embedding the corpus
+  ingestion/               Scripts for loading and embedding the corpus
   rag/                     Core retrieval and generation logic
-  eval/                    Evaluation scripts (retrieval and LLM judge)
-  notebooks/                Interface for running and testing the assistant
+  eval/                    Evaluation scripts (retrieval and LLM-as-judge)
+  notebooks/               Interface for running and testing the assistant
   requirements.txt
   README.md
-  .env                      Local environment variables (not tracked in git)
+  .env                     Local environment variables (not tracked in git)
 ```
 
 ## Setup
 
-### Requirements
-
-- Python 3.10 or higher
-- An OpenAI API key
-
-### Steps
+**Requirements:** Python 3.10+, an OpenAI API key
 
 1. Clone this repository:
    ```
@@ -100,39 +137,28 @@ Mini-Wikipedia-Rag-Assistant/
    pip install -r requirements.txt
    ```
 
-3. Create a `.env` file in the project root with your API key:
+3. Create a `.env` file in the project root:
    ```
    OPENAI_API_KEY=your-key-here
    ```
 
-4. The dataset loads automatically through the Hugging Face `datasets` library, no manual download needed:
-   ```python
-   from datasets import load_dataset
-
-   qa = load_dataset("rag-datasets/rag-mini-wikipedia", "question-answer")["test"]
-   corpus = load_dataset("rag-datasets/rag-mini-wikipedia", "text-corpus")["passages"]
-   ```
-
-5. Run the ingestion script to embed the corpus and build the search index:
-   ```
-   python ingestion/ingest.py
-   ```
-
-6. Open the notebook in `notebooks/` to ask questions and see the assistant in action.
+4. Open the notebook in `notebooks/` and run it in order. The dataset **downloads automatically** on first run — no manual data setup needed.
 
 ## Technologies
 
-- Python
-- Hugging Face `datasets` for data loading
-- `sentence-transformers` for local, cost-free embeddings
-- `minsearch` for vector search
-- OpenAI API for answer generation (`gpt-4.1-mini`) and LLM-as-judge evaluation (`gpt-5.4-mini`)
-- Pydantic for structured LLM outputs (evaluation schemas)
+- **Python**
+- **Hugging Face `datasets`** — loading the corpus and evaluation set
+- **`sentence-transformers`** — local, cost-free embeddings
+- **`minsearch`** — vector index
+- **OpenAI API (Responses API)** — answer generation and LLM-as-judge evaluation
+- **pandas** — evaluation result analysis
 
 ## Status
 
-This is a working version covering the core RAG pipeline, retrieval evaluation, and LLM answer evaluation in depth. Planned additions include user feedback collection and containerization.
+This version covers the core project requirements: a working retrieval and generation flow, two forms of retrieval evaluation, LLM-based answer evaluation with individually reviewed failure cases, and a notebook interface. **Monitoring and containerization are still under consideration** and may be added if time allows.
 
 ## Acknowledgements
 
-Built as part of the LLM Zoomcamp 2026 course by DataTalks.Club: https://github.com/DataTalksClub/llm-zoomcamp
+Built as part of the **LLM Zoomcamp 2026** course by DataTalks.Club: https://github.com/DataTalksClub/llm-zoomcamp
+
+Dataset: [rag-datasets/rag-mini-wikipedia](https://huggingface.co/datasets/rag-datasets/rag-mini-wikipedia)
