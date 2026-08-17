@@ -1,0 +1,5 @@
+timestamp,question,answer,feedback
+2026-08-17T23:33:11.251449,Where is Uruguay located?,"Uruguay is located in the southeastern part of South America. It is bordered by Brazil to the north, Argentina to the west across the Uruguay River and the estuary of Río de la Plata, and the South Atlantic Ocean to the southeast.",good
+2026-08-17T23:34:14.711765,How many people live in Romania?,"According to the 2002 census, Romania has a population of 21,698,181.",good
+2026-08-17T23:34:29.731659,Who was the first president of America?,I don't know.,bad
+2026-08-17T23:34:42.886117,What is tobogganing?,"Tobogganing, in the context of penguins, is the movement where penguins slide on their bellies across the snow. This method conserves energy while allowing them to move quickly.",good

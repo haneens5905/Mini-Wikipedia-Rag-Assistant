@@ -105,6 +105,26 @@ Each failure was read individually, not just counted:
 
 **A related finding on groundedness.** During manual testing, "who was the first president of America" was answered correctly — but the corpus was checked, and **none** of the retrieved passages actually state this fact directly. The correct answer came from the model's **own training knowledge**, not the retrieved context, despite being instructed otherwise. A concrete reminder that a correct answer doesn't guarantee groundedness.
 
+## Monitoring
+
+User feedback is collected directly through the notebook interface: after each answer is generated, the user is asked whether it was helpful (**y/n**), and the result is logged to `feedback.csv` in the project root, along with the question, the generated answer, and a timestamp.
+
+```mermaid
+flowchart LR
+    A["User asks a question"] --> B["rag() generates answer"]
+    B --> C["Answer shown to user"]
+    C --> D{"User feedback<br/>y / n"}
+    D --> E["log_feedback()"]
+    E --> F["feedback.csv"]
+    F --> G["Feedback summary<br/>(good vs bad counts)"]
+```
+
+The logged feedback can be summarized at any time into a simple **good vs. bad** breakdown:
+
+![Feedback Dashboard](feedback_dashboard.png)
+
+This is intentionally lightweight — a CSV log and a plotted summary — rather than a full dashboard tool like Grafana, since the priority for this version was depth of evaluation over monitoring infrastructure. The CSV format also makes it easy to extend later (e.g. plugging into a real dashboard) without changing how feedback is collected.
+
 ## Interface
 
 The system runs through the Jupyter notebook in `notebooks/`, which walks through ingestion, retrieval, generation, and evaluation in order, and can be used to ask new questions interactively.

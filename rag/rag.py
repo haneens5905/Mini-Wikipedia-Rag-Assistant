@@ -76,3 +76,30 @@ def rag(question):
     prompt = build_prompt(question, results)
     response = llm(prompt)
     return response
+
+
+import csv
+from datetime import datetime
+
+FEEDBACK_FILE = os.path.join(os.path.dirname(__file__), "..", "feedback.csv")
+
+def log_feedback(question, answer, feedback):
+    file_exists = os.path.isfile(FEEDBACK_FILE)
+
+    with open(FEEDBACK_FILE, "a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if not file_exists:
+            writer.writerow(["timestamp", "question", "answer", "feedback"])
+        writer.writerow([datetime.now().isoformat(), question, answer, feedback])
+
+
+def ask_and_log(question):
+    answer = rag(question)
+    print("Answer:", answer)
+
+    feedback = input("Was this answer helpful? (y/n): ")
+    feedback_value = "good" if feedback.lower() == "y" else "bad"
+
+    log_feedback(question, answer, feedback_value)
+
+    return answer
